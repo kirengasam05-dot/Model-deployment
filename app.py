@@ -1,0 +1,168 @@
+from pathlib import Path
+
+import joblib
+import pandas as pd
+import streamlit as st
+
+APP_DIR = Path(__file__).resolve().parent
+MODEL_FILE = APP_DIR / "Group3_best_model_and_scaler.joblib"
+
+st.set_page_config(
+    page_title="Machine Health Monitor | Group 3",
+    page_icon="⚙️",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+st.markdown(
+    """
+    <style>
+    .stApp {background: #f3f6fa; color: #172b4d;}
+    [data-testid="stHeader"] {background: rgba(243,246,250,0.9);}
+    .block-container {max-width: 1380px; padding-top: 1.8rem; padding-bottom: 2rem;}
+    [data-testid="stSidebar"] {background: #10243a;}
+    [data-testid="stSidebar"] * {color: #edf4fb !important;}
+    .hero {background: linear-gradient(115deg,#10243a 0%,#164b63 68%,#1d7180 100%);
+           border-radius: 20px; padding: 28px 32px; margin-bottom: 20px; color: white;}
+    .hero-kicker {font-size: 12px; letter-spacing: 2px; text-transform: uppercase;
+                  color: #9ed8d6; font-weight: 700; margin-bottom: 9px;}
+    .hero-title {font-size: 31px; font-weight: 750; line-height: 1.15; margin: 0; color: white;}
+    .hero-copy {font-size: 15px; color: #d8e6ef; margin-top: 9px; max-width: 760px;}
+    .panel-title {font-size: 18px; font-weight: 700; color: #17324d; margin: 0 0 2px 0;}
+    .panel-copy {font-size: 13px; color: #647789; margin: 0 0 16px 0;}
+    .result-box {border-radius: 16px; padding: 22px 24px; margin: 8px 0 15px 0;
+                 background: white; border: 1px solid #dfe7ee;}
+    .result-label {font-size: 12px; letter-spacing: 1.4px; text-transform: uppercase;
+                   color: #62778a; font-weight: 700;}
+    .result-value {font-size: 27px; font-weight: 750; margin-top: 5px;}
+    .healthy {border-left: 6px solid #1f9d72;}
+    .healthy .result-value {color: #147a59;}
+    .risk {border-left: 6px solid #df5c52;}
+    .risk .result-value {color: #b94038;}
+    .empty {border-left: 6px solid #2d8191;}
+    .empty .result-value {color: #176b7b;}
+    .fine-print {font-size: 12px; color: #647789; line-height: 1.55;}
+    div.stButton > button, div[data-testid="stFormSubmitButton"] > button {
+        width: 100%; border: 0; border-radius: 10px; background: #176b7b;
+        color: white; font-weight: 700; min-height: 44px;
+    }
+    div.stButton > button:hover, div[data-testid="stFormSubmitButton"] > button:hover {
+        background: #125565; color: white; border: 0;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+@st.cache_resource
+def load_model_bundle():
+    return joblib.load(MODEL_FILE)
+
+try:
+    bundle = load_model_bundle()
+except Exception:
+    st.error(
+        "The model could not be loaded. Keep the model file beside app.py and use "
+        "the scikit-learn version listed in requirements.txt."
+    )
+    st.stop()
+
+st.markdown(
+    """
+    <div class="hero">
+      <div class="hero-kicker">Group 3 · Electronics and Telecommunication Technology</div>
+      <h1 class="hero-title">Machine Health Monitor</h1>
+      <div class="hero-copy">Estimate machine failure risk from six operating and sensor readings.</div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+with st.sidebar:
+    st.markdown("## Model overview")
+    st.markdown(f"**Selected classifier**  \n{bundle['selected_model']}")
+    st.markdown("**Inputs**  \nProduct type and five machine readings")
+    st.markdown("**Output**  \nFailure / no failure")
+    st.divider()
+    st.markdown("### How to use")
+    st.markdown("1. Enter the sensor readings.\n2. Select **Run prediction**.\n3. Review the predicted class and failure probability.")
+    st.divider()
+    st.caption("Model trained with the UCI AI4I 2020 predictive maintenance dataset.")
+
+k1, k2, k3 = st.columns(3)
+k1.metric("Model", bundle["selected_model"])
+k2.metric("Input signals", "6")
+k3.metric("Prediction type", "Binary classification")
+
+input_col, result_col = st.columns([0.95, 1.05], gap="large")
+
+with input_col:
+    st.markdown('<div class="panel-title">Operating readings</div>', unsafe_allow_html=True)
+    st.markdown('<div class="panel-copy">Enter values in the units shown.</div>', unsafe_allow_html=True)
+    with st.container(border=True):
+        with st.form("machine_readings"):
+            product_type = st.selectbox("Product type", ["L", "M", "H"], index=1)
+            air_temp = st.number_input("Air temperature (K)", 250.0, 350.0, 300.0, 0.1)
+            process_temp = st.number_input("Process temperature (K)", 250.0, 400.0, 310.0, 0.1)
+            speed = st.number_input("Rotational speed (rpm)", 0, 10000, 1500, 10)
+            torque = st.number_input("Torque (Nm)", 0.0, 200.0, 40.0, 0.1)
+            tool_wear = st.number_input("Tool wear (min)", 0, 1000, 100, 1)
+            submitted = st.form_submit_button("Run prediction")
+
+with result_col:
+    st.markdown('<div class="panel-title">Prediction result</div>', unsafe_allow_html=True)
+    st.markdown('<div class="panel-copy">The estimate is generated by the saved model and preprocessing.</div>', unsafe_allow_html=True)
+    with st.container(border=True):
+        if submitted:
+            features = pd.DataFrame(
+                [{
+                    "Type": product_type,
+                    "Air temperature [K]": air_temp,
+                    "Process temperature [K]": process_temp,
+                    "Rotational speed [rpm]": speed,
+                    "Torque [Nm]": torque,
+                    "Tool wear [min]": tool_wear,
+                }],
+                columns=bundle["feature_columns"],
+            )
+            transformed = bundle["preprocessor"].transform(features)
+            prediction = int(bundle["model"].predict(transformed)[0])
+            failure_probability = float(bundle["model"].predict_proba(transformed)[0, 1])
+
+            if prediction == 1:
+                st.markdown(
+                    '<div class="result-box risk"><div class="result-label">Model assessment</div>'
+                    '<div class="result-value">Failure predicted</div></div>',
+                    unsafe_allow_html=True,
+                )
+            else:
+                st.markdown(
+                    '<div class="result-box healthy"><div class="result-label">Model assessment</div>'
+                    '<div class="result-value">No failure predicted</div></div>',
+                    unsafe_allow_html=True,
+                )
+
+            st.metric("Estimated failure probability", f"{failure_probability:.1%}")
+            st.progress(failure_probability)
+            st.caption("Probability is the model's estimated score for the failure class.")
+
+            readings = pd.DataFrame(
+                {"Input": ["Type", "Air temperature", "Process temperature", "Rotational speed", "Torque", "Tool wear"],
+                 "Value": [product_type, f"{air_temp:.1f} K", f"{process_temp:.1f} K", f"{speed} rpm", f"{torque:.1f} Nm", f"{tool_wear} min"]}
+            )
+            with st.expander("Review entered readings"):
+                st.dataframe(readings, hide_index=True, use_container_width=True)
+        else:
+            st.markdown(
+                '<div class="result-box empty"><div class="result-label">Ready</div>'
+                '<div class="result-value">Enter readings to begin</div></div>',
+                unsafe_allow_html=True,
+            )
+            st.info("Your prediction and failure probability will appear here after you submit the readings.")
+
+st.divider()
+st.markdown(
+    '<div class="fine-print"><b>Educational demonstration.</b> The AI4I 2020 dataset is synthetic. '
+    'This model is for learning and should not be used alone to make real equipment maintenance decisions.</div>',
+    unsafe_allow_html=True,
+)
